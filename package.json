@@ -1,0 +1,10 @@
+{
+  "name": "podcast-digest-editor",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "dev": "cargo tauri dev",
+    "build": "cargo tauri build"
+  }
+}

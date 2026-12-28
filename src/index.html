@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ポッドキャストダイジェストエディター</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><div class="logo">▥</div><div><h1>ポッドキャストダイジェストエディター</h1><p lang="en">PodcastDigestEditor</p></div></div>
+    <div class="actions"><button id="openProject">JSONを開く</button><button id="saveProject">JSONを保存</button><button id="saveAudio" class="primary" disabled>音声を書き出す (WAV)</button></div>
+  </header>
+  <main>
+    <section class="source panel">
+      <div><h2>元の音声</h2><div id="sourceName" class="muted">編集する音声を選択してください</div></div>
+      <button id="openAudio" class="primary">音声ファイルを開く</button>
+      <input id="audioFile" type="file" accept="audio/*,.mp3,.wav,.m4a,.ogg,.flac,.aac,.opus" hidden>
+      <input id="projectFile" type="file" accept=".json,application/json" hidden>
+    </section>
+    <div class="workspace">
+      <aside class="panel">
+        <div class="sectionHead"><h2>切り抜き区間</h2><span id="count" class="pill">0 件</span></div>
+        <form id="addForm">
+          <label for="clipTitle">タイトル（任意）</label><input id="clipTitle" placeholder="活動を始めたきっかけ">
+          <div class="two"><div><label for="start">開始位置</label><input id="start" placeholder="01:23" required></div><div><label for="end">終了 / 長さ</label><input id="end" placeholder="45" required></div></div>
+          <div class="two"><select id="mode" aria-label="終了位置の指定方法"><option value="end">終了位置</option><option value="duration">長さ（秒）</option></select><button class="primary" type="submit">＋ 追加</button></div>
+        </form>
+        <details><summary>複数の区間をまとめて入力</summary><textarea id="bulk" rows="5" placeholder="83秒から45秒間&#10;03:15 - 04:20&#10;420, 480"></textarea><button id="bulkAdd">一括追加</button><small>1行につき1区間。秒数または分:秒、時:分:秒。</small></details>
+        <div id="clips" class="clips"></div>
+      </aside>
+      <section class="panel editor">
+        <div class="sectionHead"><div><h2 id="editorTitle">波形編集</h2><p id="editorSub" class="muted">左側で区間を追加・選択してください。</p></div><button id="preview" disabled>▶ 区間を試聴</button></div>
+        <div id="editArea" hidden>
+          <div class="two clipFields"><label>開始<input id="editStart"></label><label>終了<input id="editEnd"></label><button id="applyRange">区間を更新</button></div>
+          <div class="waveHead"><span>青緑：残す　赤：除外　黄：選択</span><div><button id="zoomOut" title="縮小">−</button><button id="zoomIn" title="拡大">＋</button><button id="zoomReset">全体</button></div></div>
+          <div class="waveWrap"><canvas id="wave" aria-label="音声波形。ドラッグで除外範囲を選択"></canvas></div>
+          <input type="range" id="pan" min="0" max="1000" value="0" aria-label="波形の表示位置">
+          <div class="cutControls"><label>選択開始<input id="selStart" placeholder="秒"></label><label>選択終了<input id="selEnd" placeholder="秒"></label><button id="addCut" class="danger">選択部分をカット</button></div>
+          <p class="muted" id="selectionInfo">波形をドラッグして除外範囲を選択してください。</p>
+          <details class="auto"><summary>無音候補を自動検出</summary><div class="cutControls"><label>しきい値 (dBFS)<input id="threshold" type="number" value="-42" min="-90" max="-5"></label><label>最短無音 (秒)<input id="silenceMin" type="number" value="0.6" min="0.1" max="30" step="0.1"></label><label>前後の余白 (秒)<input id="padding" type="number" value="0.12" min="0" max="5" step="0.01"></label><button id="autoCut">無音候補をカットに追加</button></div><small>ピークレベルがしきい値以下の連続区間を検出します。追加後に個別に取り消せます。</small></details>
+          <div class="sectionHead cutsHead"><h3>除外する区間</h3><button id="clearCuts">すべて戻す</button></div>
+          <div id="cuts"></div>
+        </div>
+        <div id="emptyEditor" class="empty"><span>▥</span><h3>波形で間を整える</h3><p>元音声の時刻を元に切り抜き区間を追加し、不要な範囲をドラッグで指定します。</p></div>
+      </section>
+    </div>
+    <section class="transport panel">
+      <div><strong>ダイジェスト試聴</strong><p id="duration" class="muted">合計 00:00</p></div>
+      <div class="playControls"><button id="play" class="primary" disabled>▶ 連続再生</button><button id="pause" disabled>一時停止</button><button id="stop" disabled>■ 停止</button></div>
+      <div class="seek"><input id="seek" type="range" min="0" max="1" step="0.01" value="0" disabled><span id="playTime">00:00 / 00:00</span></div>
+    </section>
+    <div id="status" role="status">音声データはこの端末内で処理されます。</div>
+  </main>
+</body>
+</html>
