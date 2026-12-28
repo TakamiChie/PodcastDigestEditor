@@ -21,6 +21,7 @@ function button(label, fn, cls) {
   b.addEventListener("click", e => { e.stopPropagation(); fn(); }); return b;
 }
 function choose(c) {
+  if (playbackMode === "selection") stopPlayback();
   active = c?.id || null; selection = null; zoom = 1; pan = 0; waveCache = null; render();
 }
 function changed() {
@@ -81,8 +82,31 @@ function render() {
 function syncSelection() {
   $("selStart").value = selection ? String(Number(selection.start.toFixed(4))) : "";
   $("selEnd").value = selection ? String(Number(selection.end.toFixed(4))) : "";
-  $("selectionInfo").textContent = selection ? time(selection.start)+" – "+time(selection.end)+" ("+time(selection.end-selection.start)+")" : "波形をドラッグするか、開始・終了時刻を入力してください。";
+  updateSelection();
 }
+function selectionClip() {
+  const c = current();
+  if (!c || !selection || selection.start < c.start || selection.end > c.end + 1e-7 || selection.end <= selection.start) return null;
+  return {id: c.id, ...selection, cuts: []};
+}
+function updateSelection() {
+  const range = selectionClip();
+  $("previewSelection").disabled = busy || !buffer || !range || range.end > buffer.duration + 1e-7 || !partsFor([range]).length;
+  $("selectionInfo").textContent = range ? time(range.start)+" – "+time(range.end)+" ("+time(range.end-range.start)+")" : "波形をドラッグするか、開始・終了時刻を入力してください。";
+}
+function readSelection() {
+  const c = current(), start = parseTime($("selStart").value), end = parseTime($("selEnd").value);
+  validateRange(start, end, c.end);
+  if (start < c.start) throw new Error("選択範囲は切り抜き区間内にしてください。");
+  return {start, end};
+}
+function editSelection() {
+  if (playbackMode === "selection") stopPlayback();
+  try { selection = readSelection(); } catch { selection = null; }
+  updateSelection();
+  drawWave();
+}
+$("selStart").oninput = $("selEnd").oninput = editSelection;
 function viewRange(c) {
   const len = (c.end-c.start)/zoom;
   const start = c.start + (c.end-c.start-len)*pan;
@@ -136,6 +160,7 @@ function pointTime(e) {
   return v.start+(v.end-v.start)*Math.max(0,Math.min(1,(e.clientX-r.left)/r.width));
 }
 $("wave").addEventListener("pointerdown",e=>{
+  if(playbackMode==="selection")stopPlayback();
   if(!current())return; $("wave").setPointerCapture(e.pointerId); drag=pointTime(e); selection={start:drag,end:drag};syncSelection();drawWave();
 });
 $("wave").addEventListener("pointermove",e=>{
@@ -153,9 +178,8 @@ function zoomBy(factor) {
 $("zoomIn").onclick=()=>zoomBy(2); $("zoomOut").onclick=()=>zoomBy(.5); $("zoomReset").onclick=()=>{zoom=1;pan=0;$("pan").value=0;$("pan").disabled=true;drawWave();};
 $("pan").oninput=()=>{pan=Number($("pan").value)/1000;drawWave();};
 $("addCut").onclick=guard(()=>{
-  const c=current(), a=parseTime($("selStart").value), b=parseTime($("selEnd").value);
-  validateRange(a,b,c.end); if(a<c.start)throw new Error("選択範囲は切り抜き区間内にしてください。");
-  c.cuts=normalizeCuts([...c.cuts,{start:a,end:b}],c.start,c.end);selection=null;changed();status("カット範囲を追加しました。");
+  const c=current();
+  c.cuts=normalizeCuts([...c.cuts,readSelection()],c.start,c.end);selection=null;changed();status("カット範囲を追加しました。");
 });
 $("clearCuts").onclick=()=>{current().cuts=[];changed();};
 $("applyRange").onclick=guard(()=>{
@@ -241,12 +265,14 @@ function stopPlayback() {cancelNodes();offset=0;playbackMode="all";playClip=null
 function pausePlayback(){offset=position();cancelNodes();updateTransport();drawWave();}
 async function startPlayback(mode="all",c=null,at=0) {
   cancelNodes(); if(!buffer)return;
+  playbackMode=mode;playClip=c?.id||null;playParts=partsFor(mode==="all"?clips:[c]);
   const token=runId, audio=ctx();await audio.resume();if(token!==runId)return;
-  playbackMode=mode;playClip=c?.id||null;playParts=partsFor(mode==="clip"?[c]:clips);
   playTotal=playParts.reduce((n,p)=>n+p.end-p.start,0)/buffer.sampleRate;
   if(!playTotal)return;
-  offset=Math.max(0,Math.min(at,playTotal));if(offset>=playTotal)offset=0;
-  const rate=buffer.sampleRate;let skip=Math.round(offset*rate);offset=skip/rate;started=audio.currentTime+.08;
+  const rate=buffer.sampleRate;
+  let skip=Math.max(0,Math.round(at*rate));
+  if(skip>=Math.round(playTotal*rate))skip=0;
+  offset=skip/rate;started=audio.currentTime+.08;
   let when=started;
   for(const p of playParts){
     const frames=p.end-p.start;if(skip>=frames){skip-=frames;continue;}
@@ -261,21 +287,29 @@ function tick(token){
   updateTransport();drawWave();requestAnimationFrame(()=>tick(token));
 }
 function updateTransport(){
-  const total=playbackMode==="clip"?playTotal:totalFor(clips), pos=position();
+  const total=playbackMode==="all"?totalFor(clips):playTotal, pos=position();
   $("seek").max=String(total||1);if(!seeking)$("seek").value=String(Math.min(total,pos));$("seek").disabled=!buffer||!total;
-  $("playTime").textContent=fmt(pos)+" / "+fmt(total)+(playbackMode==="clip"?"（区間）":"");
+  const selectionMode = playbackMode === "selection";
+  const displayTime = selectionMode ? time : fmt;
+  $("playTime").textContent=displayTime(pos)+" / "+displayTime(total)+(selectionMode?"（選択範囲）":playbackMode==="clip"?"（区間）":"");
+  $("previewSelection").textContent=selectionMode&&!playing?"▶ 選択範囲を再開":"▶ 選択範囲を再生";
   $("pause").disabled=!playing;$("stop").disabled=!playing&&!offset;
   $("play").textContent=playing&&playbackMode==="all"?"▶ 先頭から再生":offset&&playbackMode==="all"?"▶ 再開":"▶ 連続再生";
 }
 $("play").onclick=guard(()=>startPlayback("all",null,playing||playbackMode!=="all"?0:offset));
 $("preview").onclick=guard(()=>startPlayback("clip",current(),offset&&playbackMode==="clip"&&playClip===active&&!playing?offset:0));
+$("previewSelection").onclick=guard(()=>{
+  const range = selectionClip();
+  if (!range || $("previewSelection").disabled) return;
+  return startPlayback("selection", range, playbackMode==="selection" && !playing ? offset : 0);
+});
 $("pause").onclick=pausePlayback;$("stop").onclick=stopPlayback;
 $("seek").onpointerdown=()=>{seeking=true;};
 $("seek").onpointercancel=()=>{seeking=false;};
 $("seek").onpointerup=()=>{seeking=false;};
 $("seek").onchange=guard(async()=>{
   seeking=false;
-  const at=Number($("seek").value), mode=playbackMode, c=clips.find(x=>x.id===playClip);
+  const at=Number($("seek").value), mode=playbackMode, c=mode==="selection"?selectionClip():clips.find(x=>x.id===playClip);
   if(playing){await startPlayback(mode,c,at);}else{offset=at;updateTransport();}
 });
 render();

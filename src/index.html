@@ -35,10 +35,15 @@
         <div id="editArea" hidden>
           <div class="two clipFields"><label>開始<input id="editStart"></label><label>終了<input id="editEnd"></label><button id="applyRange">区間を更新</button></div>
           <div class="waveHead"><span>青緑：残す　赤：除外　黄：選択</span><div><button id="zoomOut" title="縮小">−</button><button id="zoomIn" title="拡大">＋</button><button id="zoomReset">全体</button></div></div>
-          <div class="waveWrap"><canvas id="wave" aria-label="音声波形。ドラッグで除外範囲を選択"></canvas></div>
+          <div class="waveWrap"><canvas id="wave" aria-label="音声波形。ドラッグで試聴・カットする範囲を選択"></canvas></div>
           <input type="range" id="pan" min="0" max="1000" value="0" aria-label="波形の表示位置">
-          <div class="cutControls"><label>選択開始<input id="selStart" placeholder="秒"></label><label>選択終了<input id="selEnd" placeholder="秒"></label><button id="addCut" class="danger">選択部分をカット</button></div>
-          <p class="muted" id="selectionInfo">波形をドラッグして除外範囲を選択してください。</p>
+          <div class="cutControls">
+            <label>選択開始<input id="selStart" placeholder="秒"></label>
+            <label>選択終了<input id="selEnd" placeholder="秒"></label>
+            <button id="previewSelection" disabled>▶ 選択範囲を再生</button>
+            <button id="addCut" class="danger">選択部分をカット</button>
+          </div>
+          <p class="muted" id="selectionInfo">波形をドラッグするか、開始・終了時刻を入力してください。</p>
           <details class="auto"><summary>無音候補を自動検出</summary><div class="cutControls"><label>しきい値 (dBFS)<input id="threshold" type="number" value="-42" min="-90" max="-5"></label><label>最短無音 (秒)<input id="silenceMin" type="number" value="0.6" min="0.1" max="30" step="0.1"></label><label>前後の余白 (秒)<input id="padding" type="number" value="0.12" min="0" max="5" step="0.01"></label><button id="autoCut">無音候補をカットに追加</button></div><small>ピークレベルがしきい値以下の連続区間を検出します。追加後に個別に取り消せます。</small></details>
           <div class="sectionHead cutsHead"><h3>除外する区間</h3><button id="clearCuts">すべて戻す</button></div>
           <div id="cuts"></div>
