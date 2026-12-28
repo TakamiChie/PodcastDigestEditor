@@ -76,6 +76,8 @@ function render() {
   $("duration").textContent = "合計 " + time(total) + " / " + clips.length + " 区間";
   $("saveAudio").disabled = busy || !valid() || !partsFor(clips).length;
   $("saveProject").disabled = busy;
+  $("openProject").disabled = busy;
+  $("openAudio").disabled = busy;
   $("play").disabled = busy || !valid() || !partsFor(clips).length;
   updateTransport();
 }
@@ -202,7 +204,13 @@ $("bulkAdd").onclick=guard(()=>{
   if(!lines.length)throw new Error("区間を入力してください。");
   const parsed=lines.map(parseBulk); parsed.forEach(p=>validateRange(p.start,p.end,buffer?.duration??Infinity)); parsed.forEach(p=>addClip(p.start,p.end));selection=null;zoom=1;pan=0;changed();$("bulk").value="";status(parsed.length+" 件の区間を追加しました。");
 });
-$("openAudio").onclick=()=>$("audioFile").click(); $("openProject").onclick=()=>$("projectFile").click();
+function setAudio(decoded, name, size) {
+  buffer = decoded;
+  source = {name, duration: decoded.duration, size};
+  expectedSource = source;
+  waveCache = null;
+}
+$("openAudio").onclick=()=>$("audioFile").click();
 $("audioFile").onchange=guard(async()=>{
   const file=$("audioFile").files[0];$("audioFile").value="";if(!file)return;
   if(busy)return; busy=true;stopPlayback();render();status("音声データを読み込んでいます…");
@@ -210,7 +218,7 @@ $("audioFile").onchange=guard(async()=>{
     const decoded=await ctx().decodeAudioData(await file.arrayBuffer());
     const expected=expectedSource || source;
     if(expected && clips.length && (expected.name!==file.name || Math.abs(expected.duration-decoded.duration)>.1) && !confirm("編集データと異なる音源の可能性があります。区間を維持して読み込みますか？")) { status("読み込みを取り消しました。");return; }
-    buffer=decoded;source={name:file.name,duration:decoded.duration,size:file.size};expectedSource=source;waveCache=null;
+    setAudio(decoded, file.name, file.size);
     status(valid()?"音声を読み込みました。":"音源の長さを超える区間があります。時刻を修正してください。",!valid());
   } finally {busy=false;render();}
 });
@@ -223,15 +231,59 @@ function validateProject(p) {
     return {id:id(),title:typeof c.title==="string"?c.title:"切り抜き "+(i+1),start:c.start,end:c.end,cuts:normalizeCuts(c.cuts,c.start,c.end)};
   });
 }
-$("projectFile").onchange=guard(async()=>{
-  const file=$("projectFile").files[0];$("projectFile").value="";if(!file || busy)return;
-  const p=JSON.parse(await file.text()), list=validateProject(p);
-  if(clips.length && !confirm("現在の編集データを置き換えますか？"))return;
-  const expected=p.source && typeof p.source.name==="string" && Number.isFinite(p.source.duration)?p.source:null;
-  if(buffer && expected && (source.name!==expected.name || Math.abs(source.duration-expected.duration)>.1)) {
-    if(!confirm("現在の音源はJSONに記録された音源と異なります。現在の音源を使用しますか？")){buffer=null;source=null;}
+async function openProject(file) {
+  if (busy) return;
+  busy = true;
+  render();
+  try {
+    const project = file ? JSON.parse(await file.text()) : await window.__TAURI__.core.invoke("open_project");
+    if (project === null && !file) return;
+    const list = validateProject(project);
+    if (clips.length && !confirm("現在の編集データを置き換えますか？")) return;
+    stopPlayback();
+    const expected = typeof project.source?.name === "string" && project.source.name ? project.source : null;
+    let loaded = false, loadError = "";
+    if (!file && expected) {
+      status("元音源を探しています：" + expected.name);
+      try {
+        const bytes = await window.__TAURI__.core.invoke("open_project_audio");
+        if (bytes.byteLength) {
+          status("音声データを読み込んでいます…");
+          const size = bytes.byteLength;
+          const decoded = await ctx().decodeAudioData(bytes);
+          setAudio(decoded, expected.name, size);
+          loaded = true;
+        }
+      } catch (error) {
+        loadError = "元音源を読み込めませんでした：" + (error.message || String(error));
+      }
+    }
+    if (!loaded && buffer && expected && (source.name !== expected.name || Math.abs(source.duration - expected.duration) > .1)) {
+      if (!confirm("現在の音源はJSONに記録された音源と異なります。現在の音源を使用しますか？")) {
+        buffer = null;
+        source = null;
+      }
+    }
+    clips = list;
+    expectedSource = loaded ? source : expected;
+    active = clips[0]?.id || null;
+    selection = null;
+    zoom = 1;
+    pan = 0;
+    waveCache = null;
+    if (!buffer) status("編集データを復元しました。" + loadError + "元音源を開いてください。", !!loadError);
+    else if (!valid()) status("音源の長さを超える区間があります。", true);
+    else status(loaded ? "編集データと元音源を読み込みました。" : "編集データを復元しました。");
+  } finally {
+    busy = false;
+    render();
   }
-  clips=list;expectedSource=expected;active=clips[0]?.id||null;selection=null;zoom=1;pan=0;changed();status(buffer?(valid()?"編集データを復元しました。":"音源の長さを超える区間があります。"):"編集データを復元しました。元音源を開いてください。",!!buffer&&!valid());
+}
+$("openProject").onclick = guard(() => window.__TAURI__?.core?.invoke ? openProject() : $("projectFile").click());
+$("projectFile").onchange = guard(() => {
+  const file = $("projectFile").files[0];
+  $("projectFile").value = "";
+  if (file) return openProject(file);
 });
 async function save(command, bytes, filename, mime) {
   if(window.__TAURI__?.core?.invoke) return await window.__TAURI__.core.invoke(command,bytes,{headers:{"x-filename":filename}});
